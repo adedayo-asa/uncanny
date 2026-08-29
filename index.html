@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Uncanny — smooth wake-up alarm</title>
+    <style>
+      :root {
+        --bg: #12101a;
+        --card: #1c1930;
+        --ink: #f4f1ff;
+        --muted: #b3aad0;
+        --accent: #a78bfa;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      }
+      main { max-width: 900px; margin: 0 auto; padding: 48px 20px 80px; }
+      h1 { font-size: 42px; margin: 0 0 8px; letter-spacing: -0.02em; }
+      h2 { font-size: 22px; margin: 48px 0 12px; }
+      p { color: var(--muted); max-width: 62ch; }
+      a { color: var(--accent); }
+      .lede { font-size: 19px; color: var(--ink); }
+      .actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 28px 0 8px; }
+      .btn {
+        display: inline-block; padding: 12px 20px; border-radius: 999px;
+        background: var(--accent); color: #17122b; font-weight: 600; text-decoration: none;
+      }
+      .btn.secondary { background: transparent; color: var(--ink); border: 1px solid #3a3358; }
+      video { display: block; width: 100%; max-width: 320px; border-radius: 14px; background: #000; }
+      .shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 20px; }
+      figure { margin: 0; }
+      figure img { width: 100%; border-radius: 12px; border: 1px solid #2c2748; }
+      figcaption { color: var(--muted); font-size: 14px; margin-top: 8px; }
+      ul { color: var(--muted); }
+      .note { background: var(--card); border-radius: 12px; padding: 16px 20px; }
+      footer { color: var(--muted); font-size: 14px; margin-top: 56px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Uncanny</h1>
+      <p class="lede">
+        An Android alarm that listens to your breathing overnight, estimates your sleep stage on
+        the phone, and rings at an easy moment inside your wake window — with a guaranteed
+        deadline alarm that always fires.
+      </p>
+
+      <div class="actions">
+        <a class="btn" href="https://github.com/adedayo-asa/uncanny/releases/download/v0.1.0-demo/uncanny-debug.apk">Download the APK</a>
+        <a class="btn secondary" href="https://github.com/adedayo-asa/uncanny">Source on GitHub</a>
+        <a class="btn secondary" href="https://github.com/adedayo-asa/uncanny/blob/main/PLAN.md">Plan</a>
+      </div>
+
+      <h2>Demo</h2>
+      <p>Adding an alarm, editing its time, the alarm ringing, and dismissing it. Recorded on an
+        Android 14 emulator — turn sound on.</p>
+      <video controls preload="metadata" poster="list.png" src="alarm-demo.mp4"></video>
+
+      <h2>Screens</h2>
+      <div class="shots">
+        <figure>
+          <img src="list.png" alt="Alarm list with a guaranteed deadline row and a user alarm" />
+          <figcaption>The list. The top row is the guaranteed deadline and cannot be deleted.</figcaption>
+        </figure>
+        <figure>
+          <img src="notification.png" alt="Alarm notification with a dismiss action" />
+          <figcaption>Ringing: a full-screen alarm notification with a dismiss action.</figcaption>
+        </figure>
+        <figure>
+          <img src="fullscreen.png" alt="Full-screen alarm with a dismiss button" />
+          <figcaption>The full-screen alarm, shown over the lock screen.</figcaption>
+        </figure>
+        <figure>
+          <img src="banner.png" alt="In-app ringing banner shown when notifications are denied" />
+          <figcaption>With notifications denied, Android blocks the full-screen alert, so the
+            app itself offers the stop control.</figcaption>
+        </figure>
+      </div>
+
+      <h2>How it works</h2>
+      <ul>
+        <li>Overnight microphone capture in a foreground service, analysed 30 seconds at a time.</li>
+        <li>A shared C++17 signal core — bandpass, envelope, autocorrelation respiratory rate with
+          a confidence score — used by both platforms so their numbers cannot diverge.</li>
+        <li>Sleep-stage estimation and a wake score over the window between the earliest
+          acceptable time and the hard deadline.</li>
+        <li>Tomorrow's calendar shapes the wake profile, so a heavy day wakes you differently.</li>
+        <li>Raw audio is never written to disk or uploaded — only per-epoch features, in an
+          encrypted database.</li>
+      </ul>
+
+      <h2>Trying it</h2>
+      <p class="note">
+        This is a debug build. Install the APK on an Android 13+ phone, add an alarm with the
+        “Add alarm” button, and allow notifications when asked so the ringing alarm can show its
+        full-screen alert. There is nothing to run in a browser — the app is native Android.
+      </p>
+
+      <footer>Debug build v0.1.0-demo · sha256 66fefaac260c8543291d0d2e78109f07ce269c84151b51857a5e32402be6ad0d</footer>
+    </main>
+  </body>
+</html>
