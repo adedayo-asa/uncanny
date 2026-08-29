@@ -1,0 +1,35 @@
+# Build output
+build/
+core/build/
+.cxx/
+*.o
+*.a
+*.so
+
+# Gradle
+.gradle/
+.kotlin/
+local.properties
+
+# CMake
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.ipynb_checkpoints/
+*.egg-info/
+
+# Sleep recordings and derived data are never committed: they are personal
+# audio and must stay on the machine that produced them. See research/DATA.md.
+research/data/
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
