@@ -46,6 +46,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import dev.uncanny.alarm.AlarmEntry
 import dev.uncanny.alarm.AlarmScheduler
+import dev.uncanny.alarm.AlarmService
 import dev.uncanny.alarm.AlarmStore
 import dev.uncanny.alarm.Deadline
 import dev.uncanny.alarm.SLEEP_DEADLINE_ID
@@ -119,6 +120,8 @@ private fun SleepScreen(coreVersion: String) {
     var showBatteryHint by remember { mutableStateOf(false) }
     var alarms by remember { mutableStateOf(AlarmStore.alarms(context)) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    val ringing by AlarmService.alarmRinging.collectAsState()
+    var notifications by remember { mutableStateOf(context.notificationsGranted()) }
 
     LaunchedEffect(capture.running) {
         showBatteryHint = SessionRecovery.killObserved(context) && context.batteryOptimised()
@@ -144,7 +147,9 @@ private fun SleepScreen(coreVersion: String) {
     // way to dismiss it, so the permission is asked for when an alarm is switched
     // on rather than only alongside the microphone.
     val notificationLauncher =
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+            notifications = context.notificationsGranted()
+        }
 
     val step =
         micPermissionStep(
@@ -195,6 +200,8 @@ private fun SleepScreen(coreVersion: String) {
                 coreVersion = coreVersion,
                 alarms = alarms,
                 now = now,
+                ringing = ringing,
+                notificationsBlocked = !notifications && alarms.any { it.enabled },
                 step = step,
                 capture = capture,
                 showBatteryHint = showBatteryHint,
@@ -237,6 +244,8 @@ private fun SleepScreenBody(
     coreVersion: String,
     alarms: List<AlarmEntry>,
     now: Long,
+    ringing: Boolean,
+    notificationsBlocked: Boolean,
     step: MicPermissionStep,
     capture: SleepForegroundService.CaptureState,
     showBatteryHint: Boolean,
@@ -251,6 +260,20 @@ private fun SleepScreenBody(
         Text(text = "Uncanny", style = MaterialTheme.typography.headlineMedium)
         Text(text = "signal core v$coreVersion", style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(24.dp))
+
+        // The ring can outlive its notification, or never have one when
+        // notifications are denied, so the app itself always offers a way to
+        // stop it rather than leaving the alarm sounding with no control.
+        if (ringing) {
+            Text(
+                text = stringResource(R.string.alarm_ringing),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Button(onClick = { AlarmService.dismiss(context) }) {
+                Text(text = stringResource(R.string.alarm_dismiss))
+            }
+            Spacer(Modifier.height(24.dp))
+        }
 
         AlarmList(
             alarms = alarms,
@@ -289,6 +312,18 @@ private fun SleepScreenBody(
                     // see switched on has to ring whether or not anything is recording.
                     onStop = { SleepForegroundService.stop(context) },
                 )
+        }
+
+        if (notificationsBlocked) {
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = stringResource(R.string.notifications_blocked),
+                style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center,
+            )
+            TextButton(onClick = { context.startActivity(appSettingsIntent(context)) }) {
+                Text(text = stringResource(R.string.notifications_open_settings))
+            }
         }
 
         Spacer(Modifier.height(32.dp))

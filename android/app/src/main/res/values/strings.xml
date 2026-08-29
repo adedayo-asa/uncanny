@@ -29,6 +29,9 @@
     <string name="alarm_next_ring">Rings %1$s</string>
     <string name="alarm_new_label">Alarm</string>
     <string name="deadline_label">Must be up by</string>
+    <string name="alarm_ringing">Alarm ringing</string>
+    <string name="notifications_blocked">Notifications are off, so a ringing alarm cannot show its full-screen alert — you can still stop it here, but turning notifications on is safer.</string>
+    <string name="notifications_open_settings">Turn on notifications</string>
 
     <string name="calendar_heading">Tomorrow</string>
     <string name="calendar_allow">Use my calendar</string>
