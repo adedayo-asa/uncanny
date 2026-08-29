@@ -10,7 +10,6 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import androidx.core.app.NotificationCompat
-import androidx.core.app.NotificationManagerCompat
 import dev.uncanny.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,11 +24,9 @@ import kotlinx.coroutines.flow.StateFlow
  * the full-screen intent is refused, the high-importance notification and the
  * alarm-stream audio still wake the user.
  *
- * With notifications denied there is no notification to carry the full-screen
- * intent or the dismiss action, so the activity is started directly — an exact
- * alarm app is exempt from the background activity-start restriction while its
- * alarm fires. A ring that still reaches nobody is silenced after
- * [RING_TIMEOUT_MILLIS] rather than sounding until the battery is flat.
+ * A ring that reaches nobody is silenced after [RING_TIMEOUT_MILLIS] rather than
+ * sounding until the battery is flat. The notifications-denied case is handled by
+ * [AlarmReceiver], which is the only place allowed to start the activity.
  */
 class AlarmService : Service() {
     private val handler = Handler(Looper.getMainLooper())
@@ -57,9 +54,6 @@ class AlarmService : Service() {
             player = AlarmPlayer(this).also { it.start() }
         }
         ringing.value = true
-        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) {
-            startActivity(fullScreenIntent())
-        }
         handler.removeCallbacks(silence)
         handler.postDelayed(silence, RING_TIMEOUT_MILLIS)
         return START_NOT_STICKY
@@ -89,16 +83,13 @@ class AlarmService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
-    private fun fullScreenIntent(): Intent =
-        Intent(this, AlarmActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-
     private fun notification(): android.app.Notification {
         val full =
             PendingIntent.getActivity(
                 this,
                 0,
-                fullScreenIntent(),
+                Intent(this, AlarmActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         val dismiss =
