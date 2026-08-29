@@ -27,6 +27,6 @@ jobs:
 
       - name: clang-format
         run: |
-          find core/include core/src core/tests android/app/src/main/cpp \
+          find core/include core/src core/tests core/tools android/app/src/main/cpp \
             \( -name '*.cpp' -o -name '*.h' \) -print0 |
             xargs -0 clang-format --dry-run --Werror
