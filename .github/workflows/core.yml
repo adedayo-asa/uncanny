@@ -1,0 +1,32 @@
+name: core
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -B core/build -S core -DCMAKE_BUILD_TYPE=Debug
+
+      - name: Build
+        run: cmake --build core/build -j
+
+      - name: Test
+        run: ctest --test-dir core/build --output-on-failure
+
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: clang-format
+        run: |
+          find core/include core/src core/tests android/app/src/main/cpp \
+            \( -name '*.cpp' -o -name '*.h' \) -print0 |
+            xargs -0 clang-format --dry-run --Werror
