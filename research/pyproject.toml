@@ -33,3 +33,5 @@ select = ["E", "F", "I", "UP", "B"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# So tests can import the export script that generates the C++ constants.
+pythonpath = ["scripts"]

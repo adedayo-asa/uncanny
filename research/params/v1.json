@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "sample_rate_hz": 16000,
+  "band_low_hz": 100.0,
+  "band_high_hz": 1000.0,
+  "band_order": 4,
+  "envelope_rate_hz": 10.0,
+  "envelope_smoothing_hz": 1.0,
+  "epoch_seconds": 30.0,
+  "min_rate_bpm": 8.0,
+  "max_rate_bpm": 20.0,
+  "confidence_threshold": 0.35,
+  "snore_band_low_hz": 60.0,
+  "snore_band_high_hz": 300.0,
+  "snore_burst_ratio_threshold": 3.0,
+  "snore_density_threshold": 0.25,
+  "disturbance_band_low_hz": 1500.0,
+  "disturbance_band_high_hz": 6000.0,
+  "disturbance_ratio_threshold": 0.065,
+  "disturbance_crest_threshold": 20.0
+}
