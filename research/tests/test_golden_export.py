@@ -42,17 +42,18 @@ def test_header_matches_params():
         if expected is None or actual is None:
             assert a == b
         else:
-            assert expected == pytest.approx(actual, rel=1e-11, abs=1e-13)
+            assert expected == pytest.approx(actual, rel=1e-9, abs=1e-12)
 
 
 def assert_payload_matches(checked_in: object, generated: object, where: str) -> None:
-    """Compare two golden payloads: structure exactly, floats to 1e-11 relative.
+    """Compare two golden payloads: structure exactly, floats to 1e-9 relative.
 
     Bit-exact equality is not portable --- a different numpy/scipy build reorders
     vectorised sums and shifts filtered samples in the last couple of digits, so
-    an exact comparison fails on CI while passing locally. 1e-11 is still three
-    orders tighter than the 1e-9 tolerance the C++ parity tests use, so a real
-    algorithmic change cannot slip through here.
+    an exact comparison fails on CI while passing locally. The tolerance matches
+    the one the C++ parity tests use: tighter than that and near-zero envelope
+    samples, where the absolute floor decides, fail on some numpy builds while
+    passing on others.
     """
     if isinstance(checked_in, dict):
         assert isinstance(generated, dict)
@@ -65,7 +66,7 @@ def assert_payload_matches(checked_in: object, generated: object, where: str) ->
         for i, (a, b) in enumerate(zip(checked_in, generated, strict=True)):
             assert_payload_matches(a, b, f"{where}[{i}]")
     elif isinstance(checked_in, float) or isinstance(generated, float):
-        assert checked_in == pytest.approx(generated, rel=1e-11, abs=1e-13), where
+        assert checked_in == pytest.approx(generated, rel=1e-9, abs=1e-12), where
     else:
         assert checked_in == generated, where
 
