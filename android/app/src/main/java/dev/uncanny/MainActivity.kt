@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -40,23 +42,35 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
-import dev.uncanny.alarm.DeadlineAlarm
+import dev.uncanny.alarm.AlarmEntry
+import dev.uncanny.alarm.AlarmScheduler
+import dev.uncanny.alarm.AlarmStore
+import dev.uncanny.alarm.Deadline
+import dev.uncanny.alarm.SLEEP_DEADLINE_ID
+import dev.uncanny.alarm.deleteAlarm
+import dev.uncanny.alarm.nextAlarmId
+import dev.uncanny.alarm.setAlarmEnabled
+import dev.uncanny.alarm.timeUntilLabel
+import dev.uncanny.alarm.upsertAlarm
 import dev.uncanny.capture.SleepForegroundService
 import dev.uncanny.data.SessionRecovery
 import dev.uncanny.data.UncannyDatabase
-import dev.uncanny.ui.DeadlineRow
+import dev.uncanny.ui.AlarmList
+import dev.uncanny.ui.MicPermissionPrefs
 import dev.uncanny.ui.MicPermissionStep
 import dev.uncanny.ui.TomorrowSection
 import dev.uncanny.ui.micPermissionStep
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.time.Instant
-import java.time.ZoneId
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         reconcilePreviousSession()
+        // Registrations can be gone without the list knowing: a force-stop cancels
+        // an app's alarms. Re-arming on every start keeps AlarmManager and the list
+        // in agreement instead of showing an alarm that will never ring.
+        AlarmScheduler.sync(applicationContext)
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
@@ -94,10 +108,9 @@ private fun SleepScreen(coreVersion: String) {
     val activity = context as ComponentActivity
     val capture by SleepForegroundService.captureState.collectAsState()
     var granted by remember { mutableStateOf(context.micGranted()) }
-    var requested by remember { mutableStateOf(false) }
+    var requested by remember { mutableStateOf(MicPermissionPrefs.requested(context)) }
     var showBatteryHint by remember { mutableStateOf(false) }
-    var deadline by remember { mutableStateOf(DeadlineAlarm.deadline(context)) }
-    var armedAt by remember { mutableStateOf(DeadlineAlarm.armedAt(context)) }
+    var alarms by remember { mutableStateOf(AlarmStore.alarms(context)) }
 
     LaunchedEffect(capture.running) {
         showBatteryHint = SessionRecovery.killObserved(context) && context.batteryOptimised()
@@ -105,6 +118,7 @@ private fun SleepScreen(coreVersion: String) {
 
     val launcher =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            MicPermissionPrefs.markRequested(context)
             requested = true
             granted = context.micGranted()
         }
@@ -121,7 +135,10 @@ private fun SleepScreen(coreVersion: String) {
         )
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
+        modifier =
+            Modifier.fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -129,23 +146,37 @@ private fun SleepScreen(coreVersion: String) {
         Text(text = "signal core v$coreVersion", style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(24.dp))
 
-        DeadlineRow(
-            deadline = deadline,
-            onChange = { picked ->
-                deadline = picked
-                DeadlineAlarm.setDeadline(context, picked)
-                // Re-arm immediately when a session is already running, otherwise the
-                // night would keep the deadline the user just changed away from.
-                if (capture.running) armedAt = DeadlineAlarm.arm(context)
+        AlarmList(
+            alarms = alarms,
+            nextTriggerLabel = { alarm ->
+                AlarmScheduler.nextTrigger(alarm)?.let {
+                    timeUntilLabel(it, System.currentTimeMillis())
+                }
+            },
+            onToggle = { alarm, enabled ->
+                alarms = AlarmStore.update(context) { setAlarmEnabled(it, alarm.id, enabled) }
+            },
+            onEditTime = { alarm, time ->
+                alarms = AlarmStore.update(context) { upsertAlarm(it, alarm.copy(time = time)) }
+            },
+            onDelete = { alarm ->
+                alarms = AlarmStore.update(context) { deleteAlarm(it, alarm.id) }
+            },
+            onAdd = {
+                alarms =
+                    AlarmStore.update(context) { current ->
+                        upsertAlarm(
+                            current,
+                            AlarmEntry(
+                                id = nextAlarmId(current),
+                                time = Deadline(hour = 7, minute = 30),
+                                label = context.getString(R.string.alarm_new_label),
+                                enabled = true,
+                            ),
+                        )
+                    }
             },
         )
-        armedAt?.let { at ->
-            Text(
-                text = stringResource(R.string.deadline_armed, clockTimeOf(at)),
-                style = MaterialTheme.typography.bodySmall,
-                textAlign = TextAlign.Center,
-            )
-        }
         Spacer(Modifier.height(24.dp))
 
         when (step) {
@@ -177,14 +208,15 @@ private fun SleepScreen(coreVersion: String) {
                     onStart = {
                         // Arm before capture starts: the guaranteed alarm must not
                         // depend on the microphone path coming up successfully.
-                        armedAt = DeadlineAlarm.arm(context)
+                        alarms =
+                            AlarmStore.update(context) {
+                                setAlarmEnabled(it, SLEEP_DEADLINE_ID, true)
+                            }
                         SleepForegroundService.start(context)
                     },
-                    onStop = {
-                        SleepForegroundService.stop(context)
-                        DeadlineAlarm.cancel(context)
-                        armedAt = null
-                    },
+                    // Stopping a session leaves the list alone: an alarm the user can
+                    // see switched on has to ring whether or not anything is recording.
+                    onStop = { SleepForegroundService.stop(context) },
                 )
         }
 
@@ -253,10 +285,6 @@ private fun appSettingsIntent(context: Context): Intent =
     )
 
 private fun batteryOptimizationIntent(): Intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-
-private fun clockTimeOf(epochMillis: Long): String =
-    Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault())
-        .let { "%02d:%02d".format(it.hour, it.minute) }
 
 @Preview
 @Composable

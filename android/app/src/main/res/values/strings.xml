@@ -21,9 +21,13 @@
     <string name="alarm_title">Time to get up</string>
     <string name="alarm_body">Your must-be-up-by time has arrived.</string>
     <string name="alarm_dismiss">Dismiss</string>
-    <string name="deadline_label">Must be up by %1$s</string>
-    <string name="deadline_change">Change</string>
-    <string name="deadline_armed">Alarm set for %1$s — it rings even if Uncanny is killed.</string>
+    <string name="alarms_heading">Alarms</string>
+    <string name="alarm_add">Add</string>
+    <string name="alarm_delete">Delete</string>
+    <string name="alarm_default_label">Alarm</string>
+    <string name="alarm_next_ring">Rings %1$s</string>
+    <string name="alarm_new_label">Alarm</string>
+    <string name="deadline_label">Must be up by</string>
 
     <string name="calendar_heading">Tomorrow</string>
     <string name="calendar_allow">Use my calendar</string>

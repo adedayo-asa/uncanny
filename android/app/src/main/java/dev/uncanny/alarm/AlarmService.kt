@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
  */
 class AlarmService : Service() {
     private var player: AlarmPlayer? = null
+    private var label: String = ""
 
     override fun onCreate() {
         super.onCreate()
@@ -39,8 +40,8 @@ class AlarmService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        label = intent?.getStringExtra(EXTRA_LABEL).orEmpty()
         startForeground(NOTIFICATION_ID, notification())
-        DeadlineAlarm.cancel(this)
         if (player == null) {
             player = AlarmPlayer(this).also { it.start() }
         }
@@ -90,7 +91,7 @@ class AlarmService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(getString(R.string.alarm_title))
-            .setContentText(getString(R.string.alarm_body))
+            .setContentText(label.ifBlank { getString(R.string.alarm_body) })
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setOngoing(true)
@@ -105,14 +106,20 @@ class AlarmService : Service() {
         private const val CHANNEL_ID = "deadline_alarm"
         private const val NOTIFICATION_ID = 2
         const val ACTION_DISMISS = "dev.uncanny.action.DISMISS_ALARM"
+        private const val EXTRA_LABEL = "label"
 
         private val ringing = MutableStateFlow(false)
 
         /** True while the alarm is sounding; drives the full-screen UI. */
         val alarmRinging: StateFlow<Boolean> = ringing
 
-        fun ring(context: Context) {
-            context.startForegroundService(Intent(context, AlarmService::class.java))
+        fun ring(
+            context: Context,
+            label: String,
+        ) {
+            context.startForegroundService(
+                Intent(context, AlarmService::class.java).putExtra(EXTRA_LABEL, label),
+            )
         }
 
         fun dismiss(context: Context) {

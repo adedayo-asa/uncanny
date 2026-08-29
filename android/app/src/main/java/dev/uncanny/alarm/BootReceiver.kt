@@ -5,8 +5,8 @@ import android.content.Context
 import android.content.Intent
 
 /**
- * Exact alarms do not survive a reboot or an app update, so the armed deadline is
- * re-registered as soon as the device comes back.
+ * Exact alarms do not survive a reboot or an app update, so every enabled alarm
+ * is re-registered as soon as the device comes back.
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(
@@ -17,7 +17,7 @@ class BootReceiver : BroadcastReceiver() {
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
             "android.intent.action.QUICKBOOT_POWERON",
-            -> DeadlineAlarm.restore(context)
+            -> AlarmScheduler.sync(context)
         }
     }
 }
