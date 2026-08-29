@@ -6,8 +6,11 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import dev.uncanny.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,8 +24,16 @@ import kotlinx.coroutines.flow.StateFlow
  * running while a full-screen-intent notification tries to bring the UI up. If
  * the full-screen intent is refused, the high-importance notification and the
  * alarm-stream audio still wake the user.
+ *
+ * With notifications denied there is no notification to carry the full-screen
+ * intent or the dismiss action, so the activity is started directly — an exact
+ * alarm app is exempt from the background activity-start restriction while its
+ * alarm fires. A ring that still reaches nobody is silenced after
+ * [RING_TIMEOUT_MILLIS] rather than sounding until the battery is flat.
  */
 class AlarmService : Service() {
+    private val handler = Handler(Looper.getMainLooper())
+    private val silence = Runnable { stopSelf() }
     private var player: AlarmPlayer? = null
     private var label: String = ""
 
@@ -46,10 +57,16 @@ class AlarmService : Service() {
             player = AlarmPlayer(this).also { it.start() }
         }
         ringing.value = true
+        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+            startActivity(fullScreenIntent())
+        }
+        handler.removeCallbacks(silence)
+        handler.postDelayed(silence, RING_TIMEOUT_MILLIS)
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
+        handler.removeCallbacks(silence)
         player?.stop()
         player = null
         ringing.value = false
@@ -72,13 +89,16 @@ class AlarmService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
+    private fun fullScreenIntent(): Intent =
+        Intent(this, AlarmActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+
     private fun notification(): android.app.Notification {
         val full =
             PendingIntent.getActivity(
                 this,
                 0,
-                Intent(this, AlarmActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+                fullScreenIntent(),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         val dismiss =
@@ -107,6 +127,7 @@ class AlarmService : Service() {
         private const val NOTIFICATION_ID = 2
         const val ACTION_DISMISS = "dev.uncanny.action.DISMISS_ALARM"
         private const val EXTRA_LABEL = "label"
+        private const val RING_TIMEOUT_MILLIS = 10 * 60 * 1000L
 
         private val ringing = MutableStateFlow(false)
 

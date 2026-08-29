@@ -21,7 +21,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -61,6 +63,7 @@ import dev.uncanny.ui.MicPermissionStep
 import dev.uncanny.ui.TomorrowSection
 import dev.uncanny.ui.micPermissionStep
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -97,6 +100,10 @@ private fun Context.micGranted(): Boolean =
     ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
         PackageManager.PERMISSION_GRANTED
 
+private fun Context.notificationsGranted(): Boolean =
+    ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+        PackageManager.PERMISSION_GRANTED
+
 private fun Context.batteryOptimised(): Boolean {
     val power = getSystemService(Context.POWER_SERVICE) as PowerManager
     return !power.isIgnoringBatteryOptimizations(packageName)
@@ -111,9 +118,19 @@ private fun SleepScreen(coreVersion: String) {
     var requested by remember { mutableStateOf(MicPermissionPrefs.requested(context)) }
     var showBatteryHint by remember { mutableStateOf(false) }
     var alarms by remember { mutableStateOf(AlarmStore.alarms(context)) }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
 
     LaunchedEffect(capture.running) {
         showBatteryHint = SessionRecovery.killObserved(context) && context.batteryOptimised()
+    }
+
+    // The next-ring countdown is derived from `now`, so without a ticker a screen
+    // left open keeps counting down towards an alarm that has already rung.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(15_000L)
+            now = System.currentTimeMillis()
+        }
     }
 
     val launcher =
@@ -122,6 +139,12 @@ private fun SleepScreen(coreVersion: String) {
             requested = true
             granted = context.micGranted()
         }
+
+    // An alarm with notifications denied can ring with no full-screen UI and no
+    // way to dismiss it, so the permission is asked for when an alarm is switched
+    // on rather than only alongside the microphone.
+    val notificationLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     val step =
         micPermissionStep(
@@ -134,14 +157,97 @@ private fun SleepScreen(coreVersion: String) {
                 ),
         )
 
-    Column(
-        modifier =
-            Modifier.fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    val addAlarm = {
+        alarms =
+            AlarmStore.update(context) { current ->
+                upsertAlarm(
+                    current,
+                    AlarmEntry(
+                        id = nextAlarmId(current),
+                        time = Deadline(hour = 7, minute = 30),
+                        label = context.getString(R.string.alarm_new_label),
+                        enabled = true,
+                    ),
+                )
+            }
+        if (!context.notificationsGranted()) {
+            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    Scaffold(
+        floatingActionButton = {
+            ExtendedFloatingActionButton(onClick = addAlarm) {
+                Text(text = stringResource(R.string.alarm_add))
+            }
+        },
+    ) { insets ->
+        Column(
+            modifier =
+                Modifier.fillMaxSize()
+                    .padding(insets)
+                    .verticalScroll(rememberScrollState())
+                    .padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            SleepScreenBody(
+                coreVersion = coreVersion,
+                alarms = alarms,
+                now = now,
+                step = step,
+                capture = capture,
+                showBatteryHint = showBatteryHint,
+                onToggle = { alarm, enabled ->
+                    alarms = AlarmStore.update(context) { setAlarmEnabled(it, alarm.id, enabled) }
+                    if (enabled && !context.notificationsGranted()) {
+                        notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                },
+                onEditTime = { alarm, time ->
+                    alarms = AlarmStore.update(context) { upsertAlarm(it, alarm.copy(time = time)) }
+                },
+                onDelete = { alarm ->
+                    alarms = AlarmStore.update(context) { deleteAlarm(it, alarm.id) }
+                },
+                onRequestMic = {
+                    launcher.launch(
+                        arrayOf(
+                            Manifest.permission.RECORD_AUDIO,
+                            Manifest.permission.POST_NOTIFICATIONS,
+                        ),
+                    )
+                },
+                onStartCapture = {
+                    // Arm before capture starts: the guaranteed alarm must not depend
+                    // on the microphone path coming up successfully.
+                    alarms =
+                        AlarmStore.update(context) {
+                            setAlarmEnabled(it, SLEEP_DEADLINE_ID, true)
+                        }
+                    SleepForegroundService.start(context)
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SleepScreenBody(
+    coreVersion: String,
+    alarms: List<AlarmEntry>,
+    now: Long,
+    step: MicPermissionStep,
+    capture: SleepForegroundService.CaptureState,
+    showBatteryHint: Boolean,
+    onToggle: (AlarmEntry, Boolean) -> Unit,
+    onEditTime: (AlarmEntry, Deadline) -> Unit,
+    onDelete: (AlarmEntry) -> Unit,
+    onRequestMic: () -> Unit,
+    onStartCapture: () -> Unit,
+) {
+    val context = LocalContext.current
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(text = "Uncanny", style = MaterialTheme.typography.headlineMedium)
         Text(text = "signal core v$coreVersion", style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(24.dp))
@@ -149,33 +255,13 @@ private fun SleepScreen(coreVersion: String) {
         AlarmList(
             alarms = alarms,
             nextTriggerLabel = { alarm ->
-                AlarmScheduler.nextTrigger(alarm)?.let {
-                    timeUntilLabel(it, System.currentTimeMillis())
+                AlarmScheduler.nextTrigger(alarm, nowMillis = now)?.let {
+                    timeUntilLabel(it, now)
                 }
             },
-            onToggle = { alarm, enabled ->
-                alarms = AlarmStore.update(context) { setAlarmEnabled(it, alarm.id, enabled) }
-            },
-            onEditTime = { alarm, time ->
-                alarms = AlarmStore.update(context) { upsertAlarm(it, alarm.copy(time = time)) }
-            },
-            onDelete = { alarm ->
-                alarms = AlarmStore.update(context) { deleteAlarm(it, alarm.id) }
-            },
-            onAdd = {
-                alarms =
-                    AlarmStore.update(context) { current ->
-                        upsertAlarm(
-                            current,
-                            AlarmEntry(
-                                id = nextAlarmId(current),
-                                time = Deadline(hour = 7, minute = 30),
-                                label = context.getString(R.string.alarm_new_label),
-                                enabled = true,
-                            ),
-                        )
-                    }
-            },
+            onToggle = onToggle,
+            onEditTime = onEditTime,
+            onDelete = onDelete,
         )
         Spacer(Modifier.height(24.dp))
 
@@ -184,14 +270,7 @@ private fun SleepScreen(coreVersion: String) {
                 Explanation(
                     body = stringResource(R.string.mic_rationale),
                     action = stringResource(R.string.mic_allow),
-                    onAction = {
-                        launcher.launch(
-                            arrayOf(
-                                Manifest.permission.RECORD_AUDIO,
-                                Manifest.permission.POST_NOTIFICATIONS,
-                            ),
-                        )
-                    },
+                    onAction = onRequestMic,
                 )
 
             MicPermissionStep.BLOCKED ->
@@ -205,15 +284,7 @@ private fun SleepScreen(coreVersion: String) {
                 CaptureControls(
                     running = capture.running,
                     epochs = capture.epochs,
-                    onStart = {
-                        // Arm before capture starts: the guaranteed alarm must not
-                        // depend on the microphone path coming up successfully.
-                        alarms =
-                            AlarmStore.update(context) {
-                                setAlarmEnabled(it, SLEEP_DEADLINE_ID, true)
-                            }
-                        SleepForegroundService.start(context)
-                    },
+                    onStart = onStartCapture,
                     // Stopping a session leaves the list alone: an alarm the user can
                     // see switched on has to ring whether or not anything is recording.
                     onStop = { SleepForegroundService.stop(context) },

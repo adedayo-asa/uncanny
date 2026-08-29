@@ -22,7 +22,8 @@
     <string name="alarm_body">Your must-be-up-by time has arrived.</string>
     <string name="alarm_dismiss">Dismiss</string>
     <string name="alarms_heading">Alarms</string>
-    <string name="alarm_add">Add</string>
+    <string name="alarm_add">Add alarm</string>
+    <string name="alarm_guaranteed">always</string>
     <string name="alarm_delete">Delete</string>
     <string name="alarm_default_label">Alarm</string>
     <string name="alarm_next_ring">Rings %1$s</string>
