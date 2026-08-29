@@ -4,6 +4,14 @@ Sleep assistant that helps you wake up smoothly. It listens to your breathing th
 phone's microphone, estimates your sleep stage, shifts the alarm within a window so it fires
 while you are in light sleep, and picks the alarm sound based on what your next day looks like.
 
+## Demo
+
+The Android alarm list: adding an alarm, editing its time, the alarm firing and being dismissed.
+
+![Alarm demo](./docs/demo/alarm-demo.webp)
+
+[Full recording with sound](./docs/demo/alarm-demo.mp4) (2 min, download to play).
+
 - [PLAN.md](./PLAN.md) — architecture, platform strategy, milestones, risks.
 - [EXECUTION.md](./EXECUTION.md) — the ordered work, step by step, with acceptance criteria.
 - [docs/adr/](./docs/adr/) — decision records.
