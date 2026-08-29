@@ -8,6 +8,7 @@ prototype are no longer the same algorithm.
 import json
 
 import numpy as np
+import pytest
 from export_golden import (
     GOLDEN_DIR,
     HEADER_PATH,
@@ -24,11 +25,49 @@ from uncanny_research.params import load_params
 PARAMS = load_params()
 
 
+def as_float(token: str) -> float | None:
+    try:
+        return float(token.rstrip(",};"))
+    except ValueError:
+        return None
+
+
 def test_header_matches_params():
-    generated = render_header(PARAMS)
-    checked_in = HEADER_PATH.read_text()
+    generated = render_header(PARAMS).split()
     # The checked-in copy is clang-formatted; compare on tokens, not whitespace.
-    assert generated.split() == checked_in.split()
+    checked_in = HEADER_PATH.read_text().split()
+    assert len(generated) == len(checked_in)
+    for a, b in zip(checked_in, generated, strict=True):
+        expected, actual = as_float(a), as_float(b)
+        if expected is None or actual is None:
+            assert a == b
+        else:
+            assert expected == pytest.approx(actual, rel=1e-11, abs=1e-13)
+
+
+def assert_payload_matches(checked_in: object, generated: object, where: str) -> None:
+    """Compare two golden payloads: structure exactly, floats to 1e-11 relative.
+
+    Bit-exact equality is not portable --- a different numpy/scipy build reorders
+    vectorised sums and shifts filtered samples in the last couple of digits, so
+    an exact comparison fails on CI while passing locally. 1e-11 is still three
+    orders tighter than the 1e-9 tolerance the C++ parity tests use, so a real
+    algorithmic change cannot slip through here.
+    """
+    if isinstance(checked_in, dict):
+        assert isinstance(generated, dict)
+        assert checked_in.keys() == generated.keys(), where
+        for key in checked_in:
+            assert_payload_matches(checked_in[key], generated[key], f"{where}.{key}")
+    elif isinstance(checked_in, list):
+        assert isinstance(generated, list)
+        assert len(checked_in) == len(generated), where
+        for i, (a, b) in enumerate(zip(checked_in, generated, strict=True)):
+            assert_payload_matches(a, b, f"{where}[{i}]")
+    elif isinstance(checked_in, float) or isinstance(generated, float):
+        assert checked_in == pytest.approx(generated, rel=1e-11, abs=1e-13), where
+    else:
+        assert checked_in == generated, where
 
 
 def test_golden_files_are_up_to_date():
@@ -37,7 +76,8 @@ def test_golden_files_are_up_to_date():
         ("rate_vectors.json", build_rate_vectors(PARAMS)),
         ("detrend_vectors.json", build_detrend_vectors(PARAMS)),
     ):
-        assert json.loads((GOLDEN_DIR / filename).read_text()) == payload, filename
+        checked_in = json.loads((GOLDEN_DIR / filename).read_text())
+        assert_payload_matches(checked_in, payload, filename)
 
 
 def test_rate_vectors_cover_every_case():
