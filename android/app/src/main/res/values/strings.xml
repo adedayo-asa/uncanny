@@ -1,4 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Uncanny</string>
+
+    <string name="mic_rationale">Uncanny listens for your breathing while you sleep so it can wake you at an easy moment.\n\nThe sound is analysed on this phone, 30 seconds at a time, and thrown away immediately. No recording is ever saved or sent anywhere.</string>
+    <string name="mic_allow">Allow microphone</string>
+    <string name="mic_blocked">Without the microphone Uncanny cannot hear your breathing, so it can only act as a plain alarm. You can turn it on any time under Permissions in app settings.</string>
+    <string name="mic_open_settings">Open app settings</string>
+
+    <string name="capture_idle">Ready. Tap when you go to bed and Uncanny will listen until you stop it.</string>
+    <string name="capture_running">Listening — %1$d epochs analysed</string>
+    <string name="start_sleep">Start sleep</string>
+    <string name="stop_sleep">Stop sleep</string>
+
+    <string name="capture_channel_name">Sleep tracking</string>
+    <string name="capture_title">Uncanny is listening</string>
+    <string name="capture_elapsed">%1$dh %2$02dm — audio analysed on device, never saved</string>
+    <string name="capture_stop">Stop</string>
+
+    <string name="battery_hint">Android stopped a sleep session early. Excluding Uncanny from battery optimisation keeps it listening all night.</string>
+    <string name="battery_action">Battery settings</string>
 </resources>

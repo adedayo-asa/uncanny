@@ -10,7 +10,30 @@ import org.junit.Test
 class CoreBridgeContractTest {
     @Test
     fun declaresNativeCoreVersion() {
-        val method = CoreBridge::class.java.getDeclaredMethod("nativeCoreVersion")
-        assertTrue(java.lang.reflect.Modifier.isNative(method.modifiers))
+        assertNative("nativeCoreVersion")
+    }
+
+    @Test
+    fun declaresTheStreamingExtractorSurface() {
+        assertNative("nativeFeatureCount")
+        assertNative("nativeCreateExtractor")
+        assertNative("nativeDestroyExtractor", Long::class.java)
+        assertNative("nativeResetExtractor", Long::class.java)
+        assertNative(
+            "nativePush",
+            Long::class.java,
+            ShortArray::class.java,
+            Int::class.java,
+            Int::class.java,
+            DoubleArray::class.java,
+        )
+    }
+
+    private fun assertNative(
+        name: String,
+        vararg parameters: Class<*>,
+    ) {
+        val method = CoreBridge::class.java.getDeclaredMethod(name, *parameters)
+        assertTrue(name, java.lang.reflect.Modifier.isNative(method.modifiers))
     }
 }
