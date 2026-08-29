@@ -40,13 +40,18 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import dev.uncanny.alarm.DeadlineAlarm
 import dev.uncanny.capture.SleepForegroundService
 import dev.uncanny.data.SessionRecovery
 import dev.uncanny.data.UncannyDatabase
+import dev.uncanny.ui.DeadlineRow
 import dev.uncanny.ui.MicPermissionStep
+import dev.uncanny.ui.TomorrowSection
 import dev.uncanny.ui.micPermissionStep
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -91,6 +96,8 @@ private fun SleepScreen(coreVersion: String) {
     var granted by remember { mutableStateOf(context.micGranted()) }
     var requested by remember { mutableStateOf(false) }
     var showBatteryHint by remember { mutableStateOf(false) }
+    var deadline by remember { mutableStateOf(DeadlineAlarm.deadline(context)) }
+    var armedAt by remember { mutableStateOf(DeadlineAlarm.armedAt(context)) }
 
     LaunchedEffect(capture.running) {
         showBatteryHint = SessionRecovery.killObserved(context) && context.batteryOptimised()
@@ -122,6 +129,25 @@ private fun SleepScreen(coreVersion: String) {
         Text(text = "signal core v$coreVersion", style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(24.dp))
 
+        DeadlineRow(
+            deadline = deadline,
+            onChange = { picked ->
+                deadline = picked
+                DeadlineAlarm.setDeadline(context, picked)
+                // Re-arm immediately when a session is already running, otherwise the
+                // night would keep the deadline the user just changed away from.
+                if (capture.running) armedAt = DeadlineAlarm.arm(context)
+            },
+        )
+        armedAt?.let { at ->
+            Text(
+                text = stringResource(R.string.deadline_armed, clockTimeOf(at)),
+                style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center,
+            )
+        }
+        Spacer(Modifier.height(24.dp))
+
         when (step) {
             MicPermissionStep.EXPLAIN ->
                 Explanation(
@@ -148,10 +174,22 @@ private fun SleepScreen(coreVersion: String) {
                 CaptureControls(
                     running = capture.running,
                     epochs = capture.epochs,
-                    onStart = { SleepForegroundService.start(context) },
-                    onStop = { SleepForegroundService.stop(context) },
+                    onStart = {
+                        // Arm before capture starts: the guaranteed alarm must not
+                        // depend on the microphone path coming up successfully.
+                        armedAt = DeadlineAlarm.arm(context)
+                        SleepForegroundService.start(context)
+                    },
+                    onStop = {
+                        SleepForegroundService.stop(context)
+                        DeadlineAlarm.cancel(context)
+                        armedAt = null
+                    },
                 )
         }
+
+        Spacer(Modifier.height(32.dp))
+        TomorrowSection()
 
         if (showBatteryHint) {
             Spacer(Modifier.height(24.dp))
@@ -215,6 +253,10 @@ private fun appSettingsIntent(context: Context): Intent =
     )
 
 private fun batteryOptimizationIntent(): Intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+
+private fun clockTimeOf(epochMillis: Long): String =
+    Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault())
+        .let { "%02d:%02d".format(it.hour, it.minute) }
 
 @Preview
 @Composable

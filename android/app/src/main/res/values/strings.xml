@@ -17,6 +17,21 @@
     <string name="capture_elapsed">%1$dh %2$02dm — audio analysed on device, never saved</string>
     <string name="capture_stop">Stop</string>
 
+    <string name="alarm_channel_name">Alarm</string>
+    <string name="alarm_title">Time to get up</string>
+    <string name="alarm_body">Your must-be-up-by time has arrived.</string>
+    <string name="alarm_dismiss">Dismiss</string>
+    <string name="deadline_label">Must be up by %1$s</string>
+    <string name="deadline_change">Change</string>
+    <string name="deadline_armed">Alarm set for %1$s — it rings even if Uncanny is killed.</string>
+
+    <string name="calendar_heading">Tomorrow</string>
+    <string name="calendar_allow">Use my calendar</string>
+    <string name="calendar_denied">Calendar off — the alarm sound will not adapt to tomorrow.</string>
+    <string name="calendar_empty">No events found for tomorrow.</string>
+    <string name="calendar_summary">%1$d timed events, first at %2$s</string>
+    <string name="calendar_all_day">all day</string>
+
     <string name="battery_hint">Android stopped a sleep session early. Excluding Uncanny from battery optimisation keeps it listening all night.</string>
     <string name="battery_action">Battery settings</string>
 </resources>
