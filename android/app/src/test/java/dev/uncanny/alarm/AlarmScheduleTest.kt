@@ -1,7 +1,6 @@
 package dev.uncanny.alarm
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDateTime
@@ -53,9 +52,11 @@ class AlarmScheduleTest {
     }
 
     @Test
-    fun onlyFutureAlarmsAreWorthReArming() {
-        assertTrue(isStillPending(triggerAtMillis = 1_000L, nowMillis = 999L))
-        assertFalse(isStillPending(triggerAtMillis = 1_000L, nowMillis = 1_000L))
-        assertFalse(isStillPending(triggerAtMillis = 1_000L, nowMillis = 5_000L))
+    fun timeUntilIsRoundedDownToWholeMinutes() {
+        val now = millis("2026-03-10T23:30:00")
+        assertEquals("in 7h 30m", timeUntilLabel(millis("2026-03-11T07:00:00"), now))
+        assertEquals("in 30m", timeUntilLabel(millis("2026-03-11T00:00:59"), now))
+        // A trigger already in the past reads as imminent rather than negative.
+        assertEquals("in 0m", timeUntilLabel(millis("2026-03-10T22:00:00"), now))
     }
 }

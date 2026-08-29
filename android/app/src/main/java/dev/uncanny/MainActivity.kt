@@ -18,8 +18,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,23 +44,37 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
-import dev.uncanny.alarm.DeadlineAlarm
+import dev.uncanny.alarm.AlarmEntry
+import dev.uncanny.alarm.AlarmScheduler
+import dev.uncanny.alarm.AlarmService
+import dev.uncanny.alarm.AlarmStore
+import dev.uncanny.alarm.Deadline
+import dev.uncanny.alarm.SLEEP_DEADLINE_ID
+import dev.uncanny.alarm.deleteAlarm
+import dev.uncanny.alarm.nextAlarmId
+import dev.uncanny.alarm.setAlarmEnabled
+import dev.uncanny.alarm.timeUntilLabel
+import dev.uncanny.alarm.upsertAlarm
 import dev.uncanny.capture.SleepForegroundService
 import dev.uncanny.data.SessionRecovery
 import dev.uncanny.data.UncannyDatabase
-import dev.uncanny.ui.DeadlineRow
+import dev.uncanny.ui.AlarmList
+import dev.uncanny.ui.MicPermissionPrefs
 import dev.uncanny.ui.MicPermissionStep
 import dev.uncanny.ui.TomorrowSection
 import dev.uncanny.ui.micPermissionStep
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.time.Instant
-import java.time.ZoneId
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         reconcilePreviousSession()
+        // Registrations can be gone without the list knowing: a force-stop cancels
+        // an app's alarms. Re-arming on every start keeps AlarmManager and the list
+        // in agreement instead of showing an alarm that will never ring.
+        AlarmScheduler.sync(applicationContext)
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
@@ -83,6 +101,10 @@ private fun Context.micGranted(): Boolean =
     ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
         PackageManager.PERMISSION_GRANTED
 
+private fun Context.notificationsGranted(): Boolean =
+    ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+        PackageManager.PERMISSION_GRANTED
+
 private fun Context.batteryOptimised(): Boolean {
     val power = getSystemService(Context.POWER_SERVICE) as PowerManager
     return !power.isIgnoringBatteryOptimizations(packageName)
@@ -94,19 +116,39 @@ private fun SleepScreen(coreVersion: String) {
     val activity = context as ComponentActivity
     val capture by SleepForegroundService.captureState.collectAsState()
     var granted by remember { mutableStateOf(context.micGranted()) }
-    var requested by remember { mutableStateOf(false) }
+    var requested by remember { mutableStateOf(MicPermissionPrefs.requested(context)) }
     var showBatteryHint by remember { mutableStateOf(false) }
-    var deadline by remember { mutableStateOf(DeadlineAlarm.deadline(context)) }
-    var armedAt by remember { mutableStateOf(DeadlineAlarm.armedAt(context)) }
+    var alarms by remember { mutableStateOf(AlarmStore.alarms(context)) }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    val ringing by AlarmService.alarmRinging.collectAsState()
+    var notifications by remember { mutableStateOf(context.notificationsGranted()) }
 
     LaunchedEffect(capture.running) {
         showBatteryHint = SessionRecovery.killObserved(context) && context.batteryOptimised()
     }
 
+    // The next-ring countdown is derived from `now`, so without a ticker a screen
+    // left open keeps counting down towards an alarm that has already rung.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(15_000L)
+            now = System.currentTimeMillis()
+        }
+    }
+
     val launcher =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            MicPermissionPrefs.markRequested(context)
             requested = true
             granted = context.micGranted()
+        }
+
+    // An alarm with notifications denied can ring with no full-screen UI and no
+    // way to dismiss it, so the permission is asked for when an alarm is switched
+    // on rather than only alongside the microphone.
+    val notificationLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+            notifications = context.notificationsGranted()
         }
 
     val step =
@@ -120,32 +162,130 @@ private fun SleepScreen(coreVersion: String) {
                 ),
         )
 
-    Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    val addAlarm = {
+        alarms =
+            AlarmStore.update(context) { current ->
+                upsertAlarm(
+                    current,
+                    AlarmEntry(
+                        id = nextAlarmId(current),
+                        time = Deadline(hour = 7, minute = 30),
+                        label = context.getString(R.string.alarm_new_label),
+                        enabled = true,
+                    ),
+                )
+            }
+        if (!context.notificationsGranted()) {
+            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    Scaffold(
+        floatingActionButton = {
+            ExtendedFloatingActionButton(onClick = addAlarm) {
+                Text(text = stringResource(R.string.alarm_add))
+            }
+        },
+    ) { insets ->
+        Column(
+            modifier =
+                Modifier.fillMaxSize()
+                    .padding(insets)
+                    .verticalScroll(rememberScrollState())
+                    .padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            SleepScreenBody(
+                coreVersion = coreVersion,
+                alarms = alarms,
+                now = now,
+                ringing = ringing,
+                notificationsBlocked = !notifications && alarms.any { it.enabled },
+                step = step,
+                capture = capture,
+                showBatteryHint = showBatteryHint,
+                onToggle = { alarm, enabled ->
+                    alarms = AlarmStore.update(context) { setAlarmEnabled(it, alarm.id, enabled) }
+                    if (enabled && !context.notificationsGranted()) {
+                        notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                },
+                onEditTime = { alarm, time ->
+                    alarms = AlarmStore.update(context) { upsertAlarm(it, alarm.copy(time = time)) }
+                },
+                onDelete = { alarm ->
+                    alarms = AlarmStore.update(context) { deleteAlarm(it, alarm.id) }
+                },
+                onRequestMic = {
+                    launcher.launch(
+                        arrayOf(
+                            Manifest.permission.RECORD_AUDIO,
+                            Manifest.permission.POST_NOTIFICATIONS,
+                        ),
+                    )
+                },
+                onStartCapture = {
+                    // Arm before capture starts: the guaranteed alarm must not depend
+                    // on the microphone path coming up successfully.
+                    alarms =
+                        AlarmStore.update(context) {
+                            setAlarmEnabled(it, SLEEP_DEADLINE_ID, true)
+                        }
+                    SleepForegroundService.start(context)
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SleepScreenBody(
+    coreVersion: String,
+    alarms: List<AlarmEntry>,
+    now: Long,
+    ringing: Boolean,
+    notificationsBlocked: Boolean,
+    step: MicPermissionStep,
+    capture: SleepForegroundService.CaptureState,
+    showBatteryHint: Boolean,
+    onToggle: (AlarmEntry, Boolean) -> Unit,
+    onEditTime: (AlarmEntry, Deadline) -> Unit,
+    onDelete: (AlarmEntry) -> Unit,
+    onRequestMic: () -> Unit,
+    onStartCapture: () -> Unit,
+) {
+    val context = LocalContext.current
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(text = "Uncanny", style = MaterialTheme.typography.headlineMedium)
         Text(text = "signal core v$coreVersion", style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(24.dp))
 
-        DeadlineRow(
-            deadline = deadline,
-            onChange = { picked ->
-                deadline = picked
-                DeadlineAlarm.setDeadline(context, picked)
-                // Re-arm immediately when a session is already running, otherwise the
-                // night would keep the deadline the user just changed away from.
-                if (capture.running) armedAt = DeadlineAlarm.arm(context)
-            },
-        )
-        armedAt?.let { at ->
+        // The ring can outlive its notification, or never have one when
+        // notifications are denied, so the app itself always offers a way to
+        // stop it rather than leaving the alarm sounding with no control.
+        if (ringing) {
             Text(
-                text = stringResource(R.string.deadline_armed, clockTimeOf(at)),
-                style = MaterialTheme.typography.bodySmall,
-                textAlign = TextAlign.Center,
+                text = stringResource(R.string.alarm_ringing),
+                style = MaterialTheme.typography.titleMedium,
             )
+            Button(onClick = { AlarmService.dismiss(context) }) {
+                Text(text = stringResource(R.string.alarm_dismiss))
+            }
+            Spacer(Modifier.height(24.dp))
         }
+
+        AlarmList(
+            alarms = alarms,
+            nextTriggerLabel = { alarm ->
+                AlarmScheduler.nextTrigger(alarm, nowMillis = now)?.let {
+                    timeUntilLabel(it, now)
+                }
+            },
+            onToggle = onToggle,
+            onEditTime = onEditTime,
+            onDelete = onDelete,
+        )
         Spacer(Modifier.height(24.dp))
 
         when (step) {
@@ -153,14 +293,7 @@ private fun SleepScreen(coreVersion: String) {
                 Explanation(
                     body = stringResource(R.string.mic_rationale),
                     action = stringResource(R.string.mic_allow),
-                    onAction = {
-                        launcher.launch(
-                            arrayOf(
-                                Manifest.permission.RECORD_AUDIO,
-                                Manifest.permission.POST_NOTIFICATIONS,
-                            ),
-                        )
-                    },
+                    onAction = onRequestMic,
                 )
 
             MicPermissionStep.BLOCKED ->
@@ -174,18 +307,23 @@ private fun SleepScreen(coreVersion: String) {
                 CaptureControls(
                     running = capture.running,
                     epochs = capture.epochs,
-                    onStart = {
-                        // Arm before capture starts: the guaranteed alarm must not
-                        // depend on the microphone path coming up successfully.
-                        armedAt = DeadlineAlarm.arm(context)
-                        SleepForegroundService.start(context)
-                    },
-                    onStop = {
-                        SleepForegroundService.stop(context)
-                        DeadlineAlarm.cancel(context)
-                        armedAt = null
-                    },
+                    onStart = onStartCapture,
+                    // Stopping a session leaves the list alone: an alarm the user can
+                    // see switched on has to ring whether or not anything is recording.
+                    onStop = { SleepForegroundService.stop(context) },
                 )
+        }
+
+        if (notificationsBlocked) {
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = stringResource(R.string.notifications_blocked),
+                style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center,
+            )
+            TextButton(onClick = { context.startActivity(appSettingsIntent(context)) }) {
+                Text(text = stringResource(R.string.notifications_open_settings))
+            }
         }
 
         Spacer(Modifier.height(32.dp))
@@ -253,10 +391,6 @@ private fun appSettingsIntent(context: Context): Intent =
     )
 
 private fun batteryOptimizationIntent(): Intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-
-private fun clockTimeOf(epochMillis: Long): String =
-    Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault())
-        .let { "%02d:%02d".format(it.hour, it.minute) }
 
 @Preview
 @Composable

@@ -6,8 +6,8 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /**
- * The wall-clock time the user must be up by. Stored as hour/minute rather than
- * an instant so it survives timezone changes and reboots.
+ * The wall-clock time an alarm rings at. Stored as hour/minute rather than an
+ * instant so it survives timezone changes and reboots.
  */
 data class Deadline(
     val hour: Int,
@@ -22,31 +22,34 @@ data class Deadline(
 }
 
 /**
- * Epoch millis of the next occurrence of [deadline] strictly after [nowMillis].
+ * Epoch millis of the next occurrence of [time] strictly after [nowMillis].
  *
  * Resolved through [ZonedDateTime] rather than by adding 24 h, so a DST
  * transition during the night still lands on the right wall-clock time.
  */
 fun nextTriggerMillis(
-    deadline: Deadline,
+    time: Deadline,
     nowMillis: Long,
     zone: ZoneId = ZoneId.systemDefault(),
 ): Long {
     val now = Instant.ofEpochMilli(nowMillis).atZone(zone)
-    val time = LocalTime.of(deadline.hour, deadline.minute)
-    var candidate = now.with(time).withSecond(0).withNano(0)
+    val local = LocalTime.of(time.hour, time.minute)
+    var candidate = now.with(local).withSecond(0).withNano(0)
     if (!candidate.isAfter(now)) {
-        candidate = now.plusDays(1).with(time).withSecond(0).withNano(0)
+        candidate = now.plusDays(1).with(local).withSecond(0).withNano(0)
     }
     return candidate.toInstant().toEpochMilli()
 }
 
 /**
- * Whether an alarm armed for [triggerAtMillis] is still in the future, i.e.
- * worth re-arming after a reboot. A deadline the phone slept through has
- * already been missed and re-arming it a day later would be a surprise.
+ * How long until [triggerAtMillis], as "in 7h 20m". Rounded down to the minute:
+ * the useful question at bedtime is how much sleep is left, not the seconds.
  */
-fun isStillPending(
+fun timeUntilLabel(
     triggerAtMillis: Long,
     nowMillis: Long,
-): Boolean = triggerAtMillis > nowMillis
+): String {
+    val minutes = ((triggerAtMillis - nowMillis) / 60_000L).coerceAtLeast(0L)
+    val hours = minutes / 60
+    return if (hours > 0) "in ${hours}h ${minutes % 60}m" else "in ${minutes}m"
+}
