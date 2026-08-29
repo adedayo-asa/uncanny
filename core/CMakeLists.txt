@@ -10,7 +10,11 @@ option(UNCANNY_CORE_BUILD_TESTS "Build uncanny_core unit tests" ON)
 add_library(uncanny_core STATIC
   src/AudioFeatureExtractor.cpp
   src/BandEnvelope.cpp
+  src/ScheduleAdvisor.cpp
+  src/StageEstimator.cpp
   src/Version.cpp
+  src/WakeProfile.cpp
+  src/WakeScorer.cpp
 )
 
 target_include_directories(uncanny_core PUBLIC include)

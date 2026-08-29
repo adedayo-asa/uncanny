@@ -20,7 +20,11 @@ FetchContent_MakeAvailable(googletest nlohmann_json)
 add_executable(uncanny_core_tests
   AudioFeatureExtractorTest.cpp
   GoldenParityTest.cpp
+  ScheduleAdvisorTest.cpp
+  StageEstimatorTest.cpp
   VersionTest.cpp
+  WakeProfileTest.cpp
+  WakeScorerTest.cpp
 )
 
 target_link_libraries(uncanny_core_tests PRIVATE
